@@ -78,7 +78,7 @@ jobs:
 
         # Create a separate pre-release for this commit
         gh release create "$TAG" release-archives/* \
-          --title "Snapshot ${VERSION} \
+          --title "Snapshot ${VERSION}" \
           --notes "Automated snapshot of commit ${GITHUB_SHA}" \
           --prerelease \
           --latest=false \
