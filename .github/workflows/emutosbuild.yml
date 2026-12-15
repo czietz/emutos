@@ -6,27 +6,19 @@ on:
     - master
     tags:
     - VERSION_*
+    
+permissions:
+  contents: write
 
 jobs:
   build:
 
     runs-on: ubuntu-24.04
 
-    # Prevent forks from running this job.
-    # Note that this is merely for convenience, to avoid forks from being
-    # bothered by failing GitHub Actions jobs. Forks cannot accidentally
-    # or deliberately deploy to EmuTOS SourceForge page without access
-    # to the SSH key.
-    if: ${{startsWith( github.repository, 'emutos/' ) }}
-
     steps:
     - uses: actions/checkout@v6
       with:
         fetch-depth: 0
-    - name: Install SSH keys
-      env:
-        SSH_ID: ${{ secrets.SSH_ID }}
-      run: .scripts/install_ssh_id.sh
     - name: Install packages
       run: |
         sudo add-apt-repository ppa:vriviere/ppa && sudo apt-get update
@@ -77,13 +69,34 @@ jobs:
       run: |
         unzip release-archives/emutos-512k-*.zip
         make test EMUTOS=$(ls $PWD/emutos-512k-*/etos512us.img)
-#    - name: Deploy to SourceForge
-#      if: ${{ ! startsWith(github.ref, 'refs/tags/VERSION') }}
-#      run: .scripts/deploy.sh
-    - name: Temporarily store release as build artifact
-#      if: ${{ startsWith(github.ref, 'refs/tags/VERSION') }}
-      uses: actions/upload-artifact@v6
-      with:
-        name: emutos-${{env.VERSION}}
-        path: release-archives/
-        retention-days: 1
+    - name: Publish snapshot
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      shell: bash
+      run: |
+        TAG="snapshot-${VERSION}"
+
+        # Create a separate pre-release for this commit
+        gh release create "$TAG" release-archives/* \
+          --title "Snapshot ${VERSION} \
+          --notes "Automated snapshot of commit ${GITHUB_SHA}" \
+          --prerelease \
+          --latest=false \
+          --target "$GITHUB_SHA"
+
+        # Keep only the five newest snapshot releases
+        OLD_RELEASES=$(gh release list \
+          --limit 100 \
+          --json tagName,isPrerelease,createdAt \
+          --jq '[.[] |
+            select(.isPrerelease and
+            (.tagName | startswith("snapshot-")))]
+            | sort_by(.createdAt)
+            | reverse
+            | .[5:][]
+            | .tagName')
+
+        while IFS= read -r OLD_TAG; do
+          [ -z "$OLD_TAG" ] && continue
+          gh release delete "$OLD_TAG" --cleanup-tag --yes
+        done <<< "$OLD_RELEASES"
